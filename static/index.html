@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="api-base" content="">
+  <title>Опросы</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <h1>Опросы</h1>
+      <div id="auth-area" class="auth-area"></div>
+    </div>
+  </header>
+
+  <main>
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+
+    <section id="login-panel" class="panel" hidden>
+      <h2>Вход</h2>
+      <p class="hint">Смотреть опросы можно без входа. Чтобы создавать и удалять свои, нужно войти или зарегистрироваться.</p>
+      <form id="login-form" novalidate>
+        <div class="fields two">
+          <div>
+            <label for="login-username">Логин</label>
+            <input id="login-username" name="username" type="text" autocomplete="username" required>
+          </div>
+          <div>
+            <label for="login-password">Пароль</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary">Войти</button>
+          <button type="button" id="register-button" class="secondary">Зарегистрироваться</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="create-panel" class="panel" hidden>
+      <h2>Новый опрос</h2>
+      <p class="hint">Варианты ответа пишите по одному в строке, нужно минимум два.</p>
+      <form id="create-form" novalidate>
+        <div class="fields">
+          <div>
+            <label for="create-title">Вопрос</label>
+            <input id="create-title" name="title" type="text" required>
+          </div>
+          <div>
+            <label for="create-description">Пояснение</label>
+            <input id="create-description" name="description" type="text">
+          </div>
+          <div>
+            <label for="create-options">Варианты ответа</label>
+            <textarea id="create-options" name="options" required></textarea>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary">Создать опрос</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <div class="list-head">
+        <h2>Все опросы</h2>
+        <span id="total" class="muted"></span>
+      </div>
+      <ul id="poll-list" class="polls"></ul>
+      <div class="pager">
+        <button type="button" id="prev" class="secondary">Назад</button>
+        <span id="page-info" class="muted"></span>
+        <button type="button" id="next" class="secondary">Дальше</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
