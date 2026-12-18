@@ -27,6 +27,8 @@ python main.py
 
 
 Страницы обновляются сами: сервер отправляет события через Server-Sent Events (`GET /api/events`), поэтому опрос или голос, созданный в одном окне, появляется в другом без перезагрузки.
+
+
 <img width="335" height="418" alt="image" src="https://github.com/user-attachments/assets/d88b59c2-2f3c-4546-b79f-9c9b1807a0e4" />
 
 
