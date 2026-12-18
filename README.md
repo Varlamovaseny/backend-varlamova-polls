@@ -39,7 +39,7 @@ python main.py
 ## Сущности
 
 - опрос: id, title, description, options, status (open или closed), owner_id
-- голос: id, poll_id, option, email
+- голос: id, poll_id, option, user_id (пользователь определяется по токену авторизации)
 - пользователь: id, username, пароль (в базе хэш bcrypt)
 
 ## Эндпоинты
@@ -87,7 +87,8 @@ erDiagram
         INTEGER id PK
         INTEGER poll_id FK
         TEXT option
-        TEXT email
+        INTEGER user_id FK
+        TEXT email (legacy, для старых записей)
     }
 ```
 
@@ -175,3 +176,8 @@ docker compose up --build
 Сервисы: `backend` (Flask API), `reports` (отдельный HTTP-сервис, получает уведомление о новом голосе), `nginx` (единая точка входа). Если `reports` выключен, создание голоса возвращает 503 и голос не записывается. Логи: `docker compose logs -f backend reports`.
 
 Дополнительные пункты ★★: `GET /api/polls/stats` использует Redis-кэш и возвращает `X-Cache: HIT` или `MISS`; при создании/изменении/удалении опроса и добавлении голоса кэш инвалидируется. После добавления голоса событие попадает в Redis-очередь `notifications`, отдельный контейнер `notifier` читает его и пишет `NOTIFICATION_RECEIVED` в stdout. Redis используется одновременно как кэш и брокер сообщений.
+
+
+### Голосование
+
+Для голосования пользователь должен войти в аккаунт. API получает пользователя из Bearer-токена, поэтому в теле запроса передаётся только `option`; email в форме не нужен. Миграция `0006` добавляет `user_id` к голосам, сохраняя старые записи.

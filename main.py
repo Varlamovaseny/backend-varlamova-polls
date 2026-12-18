@@ -38,7 +38,6 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("polls")
 
 STATUSES = ("open", "closed")
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 ensure_schema()
 check_settings()
@@ -306,16 +305,7 @@ def validate_vote(data, poll_options):
     if option not in poll_options:
         return None, error("такого варианта нет в опросе", "option")
 
-    email = data.get("email")
-    if email is None:
-        return None, error("обязательное поле", "email")
-    if not isinstance(email, str):
-        return None, error("должно быть строкой", "email")
-    email = email.strip()
-    if not EMAIL_RE.match(email):
-        return None, error("некорректный email", "email")
-
-    return {"option": option, "email": email}, None
+    return {"option": option}, None
 
 
 def int_param(name, default, minimum, maximum=None):
@@ -343,7 +333,12 @@ def poll_to_dict(row):
 
 
 def vote_to_dict(row):
-    return {"id": row["id"], "poll_id": row["poll_id"], "option": row["option"], "email": row["email"]}
+    return {
+        "id": row["id"],
+        "poll_id": row["poll_id"],
+        "option": row["option"],
+        "username": row["username"],
+    }
 
 
 def find_poll(poll_id):
@@ -598,7 +593,12 @@ def create_vote(poll_id):
         try:
             reports_response = requests.post(
                 f"{reports_url.rstrip('/')}/reports/votes",
-                json={"poll_id": poll_id, "option": clean["option"], "email": clean["email"]},
+                json={
+                    "poll_id": poll_id,
+                    "option": clean["option"],
+                    "user_id": g.user["id"],
+                    "username": g.user["username"],
+                },
                 timeout=2,
             )
             reports_response.raise_for_status()
@@ -607,10 +607,15 @@ def create_vote(poll_id):
             raise ApiError(error("сервис отчётов временно недоступен", code=503))
 
         cur = db.execute(
-            "INSERT INTO votes (poll_id, option, email) VALUES (?, ?, ?)",
-            (poll_id, clean["option"], clean["email"]),
+            "INSERT INTO votes (poll_id, option, email, user_id) VALUES (?, ?, ?, ?)",
+            (poll_id, clean["option"], "", g.user["id"]),
         )
-    vote = {"id": cur.lastrowid, "poll_id": poll_id, **clean}
+    vote = {
+        "id": cur.lastrowid,
+        "poll_id": poll_id,
+        **clean,
+        "username": g.user["username"],
+    }
     invalidate_stats_cache()
     try:
         redis_client.rpush("notifications", json.dumps(vote, ensure_ascii=False))
@@ -633,7 +638,15 @@ def list_votes(poll_id):
     db = get_db()
     total = db.execute("SELECT COUNT(*) FROM votes WHERE poll_id = ?", (poll_id,)).fetchone()[0]
     rows = db.execute(
-        "SELECT * FROM votes WHERE poll_id = ? ORDER BY id LIMIT ? OFFSET ?", (poll_id, limit, offset)
+        """
+        SELECT votes.*, users.username AS username
+        FROM votes
+        LEFT JOIN users ON users.id = votes.user_id
+        WHERE votes.poll_id = ?
+        ORDER BY votes.id
+        LIMIT ? OFFSET ?
+        """,
+        (poll_id, limit, offset),
     ).fetchall()
     response = jsonify([vote_to_dict(r) for r in rows])
     response.headers["X-Total-Count"] = str(total)
@@ -809,15 +822,17 @@ OPENAPI = {
                 "id": {"type": "integer"}, "owner_id": {"type": "integer", "nullable": True, "readOnly": True}}}],
         },
         "VoteIn": {
-            "type": "object", "required": ["option", "email"],
+            "type": "object", "required": ["option"],
             "properties": {
                 "option": {"type": "string", "example": "Зима"},
-                "email": {"type": "string", "example": "ivan@example.com"},
             },
         },
         "Vote": {
             "allOf": [_ref("VoteIn"), {"type": "object", "properties": {
-                "id": {"type": "integer"}, "poll_id": {"type": "integer"}}}],
+                "id": {"type": "integer"},
+                "poll_id": {"type": "integer"},
+                "username": {"type": "string"},
+            }}],
         },
         "UserIn": {
             "type": "object", "required": ["username", "password"],

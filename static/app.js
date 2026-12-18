@@ -38,7 +38,6 @@ const nodes = {
   voteHint: byId("vote-hint"),
   voteForm: byId("vote-form"),
   voteOption: byId("vote-option"),
-  voteEmail: byId("vote-email"),
   voteList: byId("vote-list"),
   votesTotal: byId("votes-total"),
   votesPrev: byId("votes-prev"),
@@ -54,7 +53,6 @@ const fieldNames = {
   username: "Логин",
   password: "Пароль",
   option: "Вариант",
-  email: "Email",
 };
 
 class ApiError extends Error {
@@ -383,7 +381,10 @@ function renderVotes() {
   } else {
     state.votes.forEach((vote) => {
       const item = node("li", "vote");
-      item.append(node("span", "vote-option", vote.option), node("span", "vote-email", vote.email));
+      item.append(
+        node("span", "vote-option", vote.option),
+        node("span", "vote-user", vote.username ? `Голос пользователя ${vote.username}` : "Голос анонимного пользователя"),
+      );
       nodes.voteList.append(item);
     });
   }
@@ -564,14 +565,13 @@ nodes.createForm.addEventListener("submit", async (event) => {
 
 nodes.voteForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const body = { option: nodes.voteOption.value, email: nodes.voteEmail.value };
+  const body = { option: nodes.voteOption.value };
   try {
     await request(`/api/polls/${state.pollId}/votes`, { method: "POST", body });
   } catch (error) {
     showMessage(error.message, "error");
     return;
   }
-  nodes.voteEmail.value = "";
   await goToLastVotesPage();
   showMessage("Голос принят.", "ok");
 });

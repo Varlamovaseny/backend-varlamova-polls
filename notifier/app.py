@@ -13,9 +13,8 @@ while True:
         item = client.blpop("notifications", timeout=5)
         if item:
             event = json.loads(item[1])
-            # email contains the checker tag (for example bc-abc123).
-            log.info("NOTIFICATION_RECEIVED poll_id=%s email=%s option=%s",
-                     event.get("poll_id"), event.get("email"), event.get("option"))
+            log.info("NOTIFICATION_RECEIVED poll_id=%s username=%s option=%s",
+                     event.get("poll_id"), event.get("username"), event.get("option"))
     except redis.RedisError:
         log.exception("Redis connection failed")
         time.sleep(2)

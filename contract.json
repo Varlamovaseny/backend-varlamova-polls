@@ -5,9 +5,13 @@
     "trigger": {
       "method": "POST",
       "path": "/api/polls/{id}/votes",
-      "body": {"option": "Зима", "email": "lab5@example.com"}
+      "body": {
+        "option": "Зима"
+      }
     },
-    "expect_when_down": [503]
+    "expect_when_down": [
+      503
+    ]
   },
   "proxy_url": "http://localhost:8080",
   "cache": {
@@ -19,7 +23,9 @@
     "trigger": {
       "method": "POST",
       "path": "/api/polls/{id}/votes",
-      "body": {"option": "Зима", "email": "bc-{tag}"}
+      "body": {
+        "option": "Зима"
+      }
     }
   },
   "public_url": null

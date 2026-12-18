@@ -8,8 +8,8 @@ log = logging.getLogger("reports")
 @app.post("/reports/votes")
 def receive_vote():
     data = request.get_json(silent=True) or {}
-    log.info("REPORT_RECEIVED poll_id=%s option=%s email=%s",
-             data.get("poll_id"), data.get("option"), data.get("email"))
+    log.info("REPORT_RECEIVED poll_id=%s option=%s username=%s",
+             data.get("poll_id"), data.get("option"), data.get("username"))
     return jsonify({"status": "received"}), 202
 
 @app.get("/health")

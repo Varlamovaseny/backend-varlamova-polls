@@ -301,5 +301,5 @@ select:focus { outline: 2px solid #a7d5b6; border-color: var(--accent); }
 }
 .vote:first-child { border-top: none; }
 .vote-option { color: #2c6444; font-weight: 600; }
-.vote-email { color: var(--muted); }
+.vote-user { color: var(--muted); }
 .vote.empty { display: block; color: var(--muted); }
