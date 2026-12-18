@@ -33,7 +33,7 @@ def connect():
 
 REQUIRED_COLUMNS = {
     "polls": {"id", "title", "description", "options", "status", "owner_id"},
-    "votes": {"id", "poll_id", "option", "email"},
+    "votes": {"id", "poll_id", "option", "email", "user_id"},
     "users": {"id", "username", "password_hash", "role"},
 }
 

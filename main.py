@@ -24,7 +24,6 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("polls")
 
 STATUSES = ("open", "closed")
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 ensure_schema()
 check_settings()
@@ -292,16 +291,7 @@ def validate_vote(data, poll_options):
     if option not in poll_options:
         return None, error("такого варианта нет в опросе", "option")
 
-    email = data.get("email")
-    if email is None:
-        return None, error("обязательное поле", "email")
-    if not isinstance(email, str):
-        return None, error("должно быть строкой", "email")
-    email = email.strip()
-    if not EMAIL_RE.match(email):
-        return None, error("некорректный email", "email")
-
-    return {"option": option, "email": email}, None
+    return {"option": option}, None
 
 
 def int_param(name, default, minimum, maximum=None):
@@ -329,7 +319,13 @@ def poll_to_dict(row):
 
 
 def vote_to_dict(row):
-    return {"id": row["id"], "poll_id": row["poll_id"], "option": row["option"], "email": row["email"]}
+    return {
+        "id": row["id"],
+        "poll_id": row["poll_id"],
+        "option": row["option"],
+        "user_id": row["user_id"],
+        "username": row["username"] or row["email"] or "Пользователь",
+    }
 
 
 def find_poll(poll_id):
@@ -576,10 +572,16 @@ def create_vote(poll_id):
         if row["status"] == "closed":
             raise ApiError(error("опрос закрыт, голосовать нельзя", code=409))
         cur = db.execute(
-            "INSERT INTO votes (poll_id, option, email) VALUES (?, ?, ?)",
-            (poll_id, clean["option"], clean["email"]),
+            "INSERT INTO votes (poll_id, option, user_id) VALUES (?, ?, ?)",
+            (poll_id, clean["option"], g.user["id"]),
         )
-    vote = {"id": cur.lastrowid, "poll_id": poll_id, **clean}
+    vote = {
+        "id": cur.lastrowid,
+        "poll_id": poll_id,
+        "option": clean["option"],
+        "user_id": g.user["id"],
+        "username": g.user["username"],
+    }
     publish("vote_created", {"vote": vote})
     return jsonify(vote), 201
 
@@ -597,7 +599,10 @@ def list_votes(poll_id):
     db = get_db()
     total = db.execute("SELECT COUNT(*) FROM votes WHERE poll_id = ?", (poll_id,)).fetchone()[0]
     rows = db.execute(
-        "SELECT * FROM votes WHERE poll_id = ? ORDER BY id LIMIT ? OFFSET ?", (poll_id, limit, offset)
+        "SELECT v.*, u.username FROM votes v "
+        "LEFT JOIN users u ON u.id = v.user_id "
+        "WHERE v.poll_id = ? ORDER BY v.id LIMIT ? OFFSET ?",
+        (poll_id, limit, offset),
     ).fetchall()
     response = jsonify([vote_to_dict(r) for r in rows])
     response.headers["X-Total-Count"] = str(total)
@@ -757,15 +762,15 @@ OPENAPI = {
                 "id": {"type": "integer"}, "owner_id": {"type": "integer", "nullable": True, "readOnly": True}}}],
         },
         "VoteIn": {
-            "type": "object", "required": ["option", "email"],
+            "type": "object", "required": ["option"],
             "properties": {
                 "option": {"type": "string", "example": "Зима"},
-                "email": {"type": "string", "example": "ivan@example.com"},
             },
         },
         "Vote": {
             "allOf": [_ref("VoteIn"), {"type": "object", "properties": {
-                "id": {"type": "integer"}, "poll_id": {"type": "integer"}}}],
+                "id": {"type": "integer"}, "poll_id": {"type": "integer"},
+                "user_id": {"type": "integer"}, "username": {"type": "string"}}}],
         },
         "UserIn": {
             "type": "object", "required": ["username", "password"],

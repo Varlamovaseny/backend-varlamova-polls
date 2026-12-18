@@ -1,13 +1,29 @@
 const metaBase = document.querySelector('meta[name="api-base"]');
 const apiBase = metaBase ? metaBase.content : "";
 const PAGE_SIZE = 8;
+const VOTE_PAGE_SIZE = 10;
 
-const state = { token: null, user: null, polls: [], offset: 0, total: 0 };
+const state = {
+  token: null,
+  user: null,
+  polls: [],
+  offset: 0,
+  total: 0,
+  editingId: null,
+  pollId: null,
+  poll: null,
+  votes: [],
+  votesOffset: 0,
+  votesTotal: 0,
+  keepMessage: false,
+};
 
 const byId = (id) => document.getElementById(id);
 const nodes = {
   message: byId("message"),
   authArea: byId("auth-area"),
+  listView: byId("list-view"),
+  detailView: byId("detail-view"),
   loginPanel: byId("login-panel"),
   loginForm: byId("login-form"),
   registerButton: byId("register-button"),
@@ -18,6 +34,15 @@ const nodes = {
   prev: byId("prev"),
   next: byId("next"),
   pageInfo: byId("page-info"),
+  detailPoll: byId("detail-poll"),
+  voteHint: byId("vote-hint"),
+  voteForm: byId("vote-form"),
+  voteOption: byId("vote-option"),
+  voteList: byId("vote-list"),
+  votesTotal: byId("votes-total"),
+  votesPrev: byId("votes-prev"),
+  votesNext: byId("votes-next"),
+  votesPageInfo: byId("votes-page-info"),
 };
 
 const fieldNames = {
@@ -27,6 +52,7 @@ const fieldNames = {
   status: "Статус",
   username: "Логин",
   password: "Пароль",
+  option: "Вариант",
 };
 
 class ApiError extends Error {
@@ -45,6 +71,13 @@ function node(tag, className, text) {
 
 function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function lines(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function describe(status, data, retryAfter) {
@@ -113,11 +146,17 @@ function clearMessage() {
   nodes.message.textContent = "";
 }
 
+function renderAll() {
+  renderAuth();
+  renderPolls();
+  renderDetail();
+}
+
 function dropSession() {
   state.token = null;
   state.user = null;
-  renderAuth();
-  renderPolls();
+  state.editingId = null;
+  renderAll();
 }
 
 function renderAuth() {
@@ -138,39 +177,132 @@ function renderAuth() {
   nodes.authArea.append(logout);
 }
 
-function canDelete(poll) {
+function canManage(poll) {
   if (!state.user) return false;
   return state.user.role === "admin" || state.user.id === poll.owner_id;
 }
 
-function pollCard(poll) {
-  const card = node("li", "poll");
+function authorLabel(poll) {
+  if (state.user && state.user.id === poll.owner_id) return "Ваш опрос";
+  if (poll.owner_id) return `Автор № ${poll.owner_id}`;
+  return "Автор не указан";
+}
 
+function pollParts(poll, titleTag) {
   const head = node("div", "poll-head");
   head.append(
-    node("h3", "poll-title", poll.title),
+    node(titleTag, "poll-title", poll.title),
     node("span", `pill ${poll.status}`, poll.status === "open" ? "открыт" : "закрыт"),
   );
-  card.append(head);
-
-  if (poll.description) card.append(node("p", "poll-text", poll.description));
-
+  const parts = [head];
+  if (poll.description) parts.push(node("p", "poll-text", poll.description));
   const options = node("ul", "options");
   poll.options.forEach((option) => options.append(node("li", "option", option)));
-  card.append(options);
+  parts.push(options);
+  return parts;
+}
+
+function labeled(id, labelText, control) {
+  const wrap = node("div");
+  const label = node("label", "", labelText);
+  label.htmlFor = id;
+  control.id = id;
+  wrap.append(label, control);
+  return wrap;
+}
+
+function editCard(poll) {
+  const card = node("li", "poll");
+  const form = node("form", "edit-form");
+  form.noValidate = true;
+
+  const title = node("input");
+  title.type = "text";
+  title.value = poll.title;
+  const description = node("input");
+  description.type = "text";
+  description.value = poll.description;
+  const options = node("textarea");
+  options.value = poll.options.join("\n");
+  const status = node("select");
+  [["open", "Открыт"], ["closed", "Закрыт"]].forEach(([value, text]) => {
+    const option = node("option", "", text);
+    option.value = value;
+    status.append(option);
+  });
+  status.value = poll.status;
+
+  const fields = node("div", "fields");
+  fields.append(
+    labeled(`edit-title-${poll.id}`, "Вопрос", title),
+    labeled(`edit-description-${poll.id}`, "Пояснение", description),
+    labeled(`edit-options-${poll.id}`, "Варианты ответа", options),
+    labeled(`edit-status-${poll.id}`, "Статус", status),
+  );
+
+  const actions = node("div", "actions");
+  const save = node("button", "primary", "Сохранить");
+  save.type = "submit";
+  const cancel = node("button", "secondary", "Отмена");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => {
+    state.editingId = null;
+    renderPolls();
+  });
+  actions.append(save, cancel);
+  form.append(fields, actions);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = {
+      title: title.value,
+      description: description.value,
+      options: lines(options.value),
+      status: status.value,
+    };
+    try {
+      await request(`/api/polls/${poll.id}`, { method: "PATCH", body });
+    } catch (error) {
+      showMessage(error.message, "error");
+      return;
+    }
+    state.editingId = null;
+    await loadPolls();
+    showMessage("Изменения сохранены.", "ok");
+  });
+
+  card.append(form);
+  return card;
+}
+
+function pollCard(poll) {
+  if (state.editingId === poll.id) return editCard(poll);
+
+  const card = node("li", "poll");
+  card.append(...pollParts(poll, "h3"));
 
   const foot = node("div", "poll-foot");
-  const mine = state.user && state.user.id === poll.owner_id;
-  let author = "Автор не указан";
-  if (mine) author = "Ваш опрос";
-  else if (poll.owner_id) author = `Автор № ${poll.owner_id}`;
-  foot.append(node("span", "", author));
-  if (canDelete(poll)) {
-    const button = node("button", "link danger", "Удалить");
-    button.type = "button";
-    button.addEventListener("click", () => removePoll(poll));
-    foot.append(button);
+  foot.append(node("span", "", authorLabel(poll)));
+  const actions = node("div", "foot-actions");
+
+  const open = node("a", "", "Открыть");
+  open.href = `#/polls/${poll.id}`;
+  actions.append(open);
+
+  if (canManage(poll)) {
+    const edit = node("button", "link", "Изменить");
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      state.editingId = poll.id;
+      renderPolls();
+    });
+    const remove = node("button", "link danger", "Удалить");
+    remove.type = "button";
+    remove.addEventListener("click", () => removePoll(poll));
+    actions.append(edit, remove);
   }
+
+  foot.append(actions);
   card.append(foot);
   return card;
 }
@@ -215,6 +347,122 @@ async function goToLastPage() {
   }
 }
 
+function renderDetail() {
+  nodes.detailPoll.replaceChildren();
+  if (!state.poll) return;
+  const poll = state.poll;
+
+  const card = node("li", "poll");
+  card.append(...pollParts(poll, "h2"));
+  const foot = node("div", "poll-foot");
+  foot.append(node("span", "", authorLabel(poll)));
+  card.append(foot);
+  nodes.detailPoll.append(card);
+
+  const signedIn = Boolean(state.user);
+  const open = poll.status === "open";
+  nodes.voteForm.hidden = !(signedIn && open);
+  nodes.voteHint.hidden = signedIn && open;
+  if (!signedIn) nodes.voteHint.textContent = "Чтобы проголосовать, войдите: форма входа есть на главной странице.";
+  else if (!open) nodes.voteHint.textContent = "Опрос закрыт, голосовать в нём нельзя.";
+
+  const options = poll.options.map((value) => {
+    const option = node("option", "", value);
+    option.value = value;
+    return option;
+  });
+  nodes.voteOption.replaceChildren(...options);
+}
+
+function renderVotes() {
+  nodes.voteList.replaceChildren();
+  if (state.votes.length === 0) {
+    nodes.voteList.append(node("li", "vote empty", "Голосов пока нет."));
+  } else {
+    state.votes.forEach((vote) => {
+      const item = node("li", "vote");
+      item.append(node("span", "vote-option", vote.option), node("span", "vote-user", vote.username || vote.email || "Пользователь"));
+      nodes.voteList.append(item);
+    });
+  }
+
+  const pages = Math.max(1, Math.ceil(state.votesTotal / VOTE_PAGE_SIZE));
+  const page = Math.floor(state.votesOffset / VOTE_PAGE_SIZE) + 1;
+  nodes.votesTotal.textContent = state.votesTotal ? `Всего: ${state.votesTotal}` : "";
+  nodes.votesPageInfo.textContent = `Страница ${page} из ${pages}`;
+  nodes.votesPrev.disabled = state.votesOffset === 0;
+  nodes.votesNext.disabled = state.votesOffset + VOTE_PAGE_SIZE >= state.votesTotal;
+}
+
+async function loadVotes() {
+  const id = state.pollId;
+  try {
+    const { data, total } = await request(
+      `/api/polls/${id}/votes?limit=${VOTE_PAGE_SIZE}&offset=${state.votesOffset}`,
+      { auth: false },
+    );
+    if (state.pollId !== id) return;
+    if (data.length === 0 && state.votesOffset > 0) {
+      state.votesOffset = Math.max(0, state.votesOffset - VOTE_PAGE_SIZE);
+      return loadVotes();
+    }
+    state.votes = data;
+    state.votesTotal = total;
+    renderVotes();
+  } catch (error) {
+    showMessage(error.message, "error");
+  }
+}
+
+async function goToLastVotesPage() {
+  await loadVotes();
+  const last = Math.max(0, Math.floor((state.votesTotal - 1) / VOTE_PAGE_SIZE) * VOTE_PAGE_SIZE);
+  if (last !== state.votesOffset) {
+    state.votesOffset = last;
+    await loadVotes();
+  }
+}
+
+function openList() {
+  state.pollId = null;
+  state.poll = null;
+  nodes.detailView.hidden = true;
+  nodes.listView.hidden = false;
+  loadPolls();
+}
+
+async function openDetail(id) {
+  state.pollId = id;
+  state.poll = null;
+  state.votes = [];
+  state.votesOffset = 0;
+  state.votesTotal = 0;
+  nodes.listView.hidden = true;
+  nodes.detailView.hidden = false;
+  renderDetail();
+  renderVotes();
+  try {
+    const { data } = await request(`/api/polls/${id}`, { auth: false });
+    if (state.pollId !== id) return;
+    state.poll = data;
+  } catch (error) {
+    showMessage(error.message, "error");
+    state.keepMessage = true;
+    location.hash = "#/";
+    return;
+  }
+  renderDetail();
+  await loadVotes();
+}
+
+function route() {
+  if (state.keepMessage) state.keepMessage = false;
+  else clearMessage();
+  const match = location.hash.match(/^#\/polls\/(\d+)$/);
+  if (match) openDetail(Number(match[1]));
+  else openList();
+}
+
 async function signIn(username, password) {
   try {
     const { data } = await request("/auth/login", { method: "POST", body: { username, password }, auth: false });
@@ -222,8 +470,7 @@ async function signIn(username, password) {
     const me = await request("/auth/me");
     state.user = me.data;
     nodes.loginForm.reset();
-    renderAuth();
-    renderPolls();
+    renderAll();
     showMessage(`Вы вошли как ${state.user.username}.`, "ok");
   } catch (error) {
     state.token = null;
@@ -241,6 +488,38 @@ async function removePoll(poll) {
     showMessage(error.message, "error");
   }
   await loadPolls();
+}
+
+function onUpdate(payload) {
+  if (!nodes.detailView.hidden) {
+    const sameId = (value) => value === state.pollId;
+    if (payload.type === "poll_deleted" && sameId(payload.id)) {
+      showMessage("Этот опрос удалили.", "error");
+      state.keepMessage = true;
+      location.hash = "#/";
+    } else if (payload.type === "poll_updated" && payload.poll && sameId(payload.poll.id)) {
+      state.poll = payload.poll;
+      renderDetail();
+    } else if (payload.type === "vote_created" && payload.vote && sameId(payload.vote.poll_id)) {
+      loadVotes();
+    }
+    return;
+  }
+  if (state.editingId === null) loadPolls();
+}
+
+function listenForUpdates() {
+  if (typeof EventSource === "undefined") return;
+  const source = new EventSource(apiBase + "/api/events");
+  source.onmessage = (event) => {
+    let payload;
+    try {
+      payload = JSON.parse(event.data);
+    } catch (error) {
+      return;
+    }
+    onUpdate(payload);
+  };
 }
 
 nodes.loginForm.addEventListener("submit", (event) => {
@@ -265,14 +544,10 @@ nodes.registerButton.addEventListener("click", async () => {
 nodes.createForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(nodes.createForm);
-  const options = String(form.get("options"))
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
   const body = {
     title: String(form.get("title")),
     description: String(form.get("description")),
-    options,
+    options: lines(form.get("options")),
   };
   try {
     await request("/api/polls", { method: "POST", body });
@@ -285,6 +560,19 @@ nodes.createForm.addEventListener("submit", async (event) => {
   showMessage("Опрос создан.", "ok");
 });
 
+nodes.voteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = { option: nodes.voteOption.value };
+  try {
+    await request(`/api/polls/${state.pollId}/votes`, { method: "POST", body });
+  } catch (error) {
+    showMessage(error.message, "error");
+    return;
+  }
+  await goToLastVotesPage();
+  showMessage("Голос принят.", "ok");
+});
+
 nodes.prev.addEventListener("click", () => {
   state.offset = Math.max(0, state.offset - PAGE_SIZE);
   loadPolls();
@@ -295,5 +583,18 @@ nodes.next.addEventListener("click", () => {
   loadPolls();
 });
 
+nodes.votesPrev.addEventListener("click", () => {
+  state.votesOffset = Math.max(0, state.votesOffset - VOTE_PAGE_SIZE);
+  loadVotes();
+});
+
+nodes.votesNext.addEventListener("click", () => {
+  state.votesOffset += VOTE_PAGE_SIZE;
+  loadVotes();
+});
+
+window.addEventListener("hashchange", route);
+
 renderAuth();
-loadPolls();
+route();
+listenForUpdates();
