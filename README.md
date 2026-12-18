@@ -30,11 +30,9 @@ python main.py
 
 <img width="325" height="431" alt="image" src="https://github.com/user-attachments/assets/6cfc5b66-c286-4447-934c-ecf24bd57b5b" />
 
+<img width="322" height="203" alt="image" src="https://github.com/user-attachments/assets/90c3ef63-377d-4da0-8f60-635c7f482d8c" />
 
-![Изменение опроса](<img width="322" height="203" alt="image" src="https://github.com/user-attachments/assets/90c3ef63-377d-4da0-8f60-635c7f482d8c" />
-)
 
-![Страница опроса]
 <img width="353" height="295" alt="image" src="https://github.com/user-attachments/assets/5f69064a-ab37-4e62-9b5b-8c43d0a2d284" />
 
 ## Сущности
