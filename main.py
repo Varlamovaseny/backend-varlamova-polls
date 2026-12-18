@@ -1,8 +1,10 @@
 import json
 import logging
 import os
+import queue
 import re
 import sqlite3
+import threading
 import time
 
 import jwt
@@ -114,6 +116,12 @@ def add_cors(response):
         response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         response.headers["Access-Control-Expose-Headers"] = "X-Total-Count, Retry-After"
         response.headers["Access-Control-Max-Age"] = "600"
+    return response
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -336,9 +344,52 @@ def save_poll(poll_id, poll):
     )
 
 
+PAGE_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+
+subscribers = set()
+subscribers_lock = threading.Lock()
+
+
+def publish(kind, data):
+    message = "data: " + json.dumps({"type": kind, **data}, ensure_ascii=False) + "\n\n"
+    with subscribers_lock:
+        for channel in list(subscribers):
+            try:
+                channel.put_nowait(message)
+            except queue.Full:
+                pass
+
+
 @app.get("/")
 def index():
-    return send_from_directory(app.static_folder, "index.html")
+    response = send_from_directory(app.static_folder, "index.html")
+    response.headers["Content-Security-Policy"] = PAGE_CSP
+    return response
+
+
+@app.get("/api/events")
+def events():
+    channel = queue.Queue(maxsize=100)
+    with subscribers_lock:
+        subscribers.add(channel)
+
+    def stream():
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                try:
+                    yield channel.get(timeout=15)
+                except queue.Empty:
+                    yield ": ping\n\n"
+        finally:
+            with subscribers_lock:
+                subscribers.discard(channel)
+
+    return Response(stream(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/health")
@@ -361,7 +412,9 @@ def create_poll():
         (poll["title"], poll["description"], json.dumps(poll["options"], ensure_ascii=False),
          poll["status"], g.user["id"]),
     )
-    return jsonify(poll_to_dict(find_poll(cur.lastrowid))), 201
+    created = poll_to_dict(find_poll(cur.lastrowid))
+    publish("poll_created", {"poll": created})
+    return jsonify(created), 201
 
 
 @app.get("/api/polls")
@@ -412,6 +465,12 @@ def get_poll(poll_id):
     return jsonify(poll_to_dict(row))
 
 
+def updated_poll(poll_id):
+    poll = poll_to_dict(find_poll(poll_id))
+    publish("poll_updated", {"poll": poll})
+    return jsonify(poll)
+
+
 @app.put("/api/polls/<int:poll_id>")
 def replace_poll(poll_id):
     row = find_poll(poll_id)
@@ -425,7 +484,7 @@ def replace_poll(poll_id):
     if err:
         return err
     save_poll(poll_id, {"description": "", "status": "open", **clean})
-    return jsonify(poll_to_dict(find_poll(poll_id)))
+    return updated_poll(poll_id)
 
 
 @app.patch("/api/polls/<int:poll_id>")
@@ -441,7 +500,7 @@ def update_poll(poll_id):
     if err:
         return err
     save_poll(poll_id, {**poll_to_dict(row), **clean})
-    return jsonify(poll_to_dict(find_poll(poll_id)))
+    return updated_poll(poll_id)
 
 
 @app.delete("/api/polls/<int:poll_id>")
@@ -451,6 +510,7 @@ def delete_poll(poll_id):
         return error("опрос не найден", code=404)
     require_owner(row)
     get_db().execute("DELETE FROM polls WHERE id = ?", (poll_id,))
+    publish("poll_deleted", {"id": poll_id})
     return Response(status=204)
 
 
@@ -519,7 +579,9 @@ def create_vote(poll_id):
             "INSERT INTO votes (poll_id, option, email) VALUES (?, ?, ?)",
             (poll_id, clean["option"], clean["email"]),
         )
-    return jsonify({"id": cur.lastrowid, "poll_id": poll_id, **clean}), 201
+    vote = {"id": cur.lastrowid, "poll_id": poll_id, **clean}
+    publish("vote_created", {"vote": vote})
+    return jsonify(vote), 201
 
 
 @app.get("/api/polls/<int:poll_id>/votes")
@@ -611,7 +673,7 @@ PAGING = [
 
 OPENAPI = {
     "openapi": "3.0.3",
-    "info": {"title": "Polls API", "version": "3.2", "description": "Опросы, голоса и пользователи, данные хранятся в SQLite"},
+    "info": {"title": "Polls API", "version": "4.0", "description": "Опросы, голоса и пользователи, данные хранятся в SQLite"},
     "paths": {
         "/health": {"get": {"summary": "Проверка сервиса", "responses": _responses(200)}},
         "/api/polls": {
@@ -634,6 +696,8 @@ OPENAPI = {
                     "schema": _ref("Poll")}}}, **_responses(400, 401)},
             },
         },
+        "/api/events": {"get": {"summary": "Поток событий (Server-Sent Events)", "responses": {
+            "200": {"description": "text/event-stream", "content": {"text/event-stream": {"schema": {"type": "string"}}}}}}},
         "/api/polls/stats": {"get": {"summary": "Статистика по опросам и голосам", "responses": _responses(200)}},
         "/api/polls/{poll_id}": {
             "get": {"summary": "Получить опрос", "parameters": [ID_PARAM], "responses": _responses(200, 404)},
