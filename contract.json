@@ -1,10 +1,26 @@
 {
-  "base_url": "http://localhost:8000",
-  "resource": "items",
-  "id_field": "id",
-  "missing_id": "999999",
-  "list_key": null,
-  "create": { "title": "Первая запись" },
-  "update": { "title": "Изменённая запись" },
-  "required_field": "title"
+  "compose_service": "backend",
+  "second_service": {
+    "name": "reports",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/polls/{id}/votes",
+      "body": {"option": "Зима", "email": "lab5@example.com"}
+    },
+    "expect_when_down": [503]
+  },
+  "proxy_url": "http://localhost:8080",
+  "cache": {
+    "path": "/api/polls/stats",
+    "header": "X-Cache"
+  },
+  "broker": {
+    "consumer": "notifier",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/polls/{id}/votes",
+      "body": {"option": "Зима", "email": "bc-{tag}"}
+    }
+  },
+  "public_url": null
 }
