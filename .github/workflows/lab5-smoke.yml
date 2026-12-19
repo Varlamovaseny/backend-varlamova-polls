@@ -1,0 +1,40 @@
+name: Lab 5 API smoke tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [lab-5]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Prepare environment
+        run: cp .env.example .env
+      - name: Start services
+        run: docker compose up -d --build
+      - name: Wait for API
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Test 401 and 404
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/polls -H 'Content-Type: application/json' -d '{}')" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/polls/999999)" = "404"
+      - name: Test create
+        run: |
+          TOKEN=$(curl -fsS -u admin:replace-with-a-strong-admin-password -H 'Content-Type: application/json' -d '{"username":"admin","password":"replace-with-a-strong-admin-password"}' http://localhost:8080/auth/login | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          CODE=$(curl -s -o /tmp/create.json -w '%{http_code}' -X POST http://localhost:8080/api/polls -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"title":"CI test poll","options":["A","B"]}')
+          test "$CODE" = "201"
+      - name: Show logs
+        if: always()
+        run: docker compose logs
+      - name: Stop services
+        if: always()
+        run: docker compose down -v

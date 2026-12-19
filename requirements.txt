@@ -1,0 +1,8 @@
+flask>=3.0
+python-dotenv>=1.0
+alembic>=1.13
+bcrypt>=4.0
+PyJWT>=2.8
+requests>=2.31
+SQLAlchemy>=2.0
+redis>=5.0
