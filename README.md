@@ -173,12 +173,8 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Откройте http://localhost:8080. Остановка: `docker compose down`. Данные SQLite лежат в именованном volume `polls_data`, поэтому обычный `down` их сохраняет. Для полного удаления данных используется `docker compose down -v`.
-
-Сервисы: `backend` (Flask API), `reports` (отдельный HTTP-сервис, получает уведомление о новом голосе), `nginx` (единая точка входа). Если `reports` выключен, создание голоса возвращает 503 и голос не записывается. Логи: `docker compose logs -f backend reports`.
-
-Дополнительные пункты ★★: `GET /api/polls/stats` использует Redis-кэш и возвращает `X-Cache: HIT` или `MISS`; при создании/изменении/удалении опроса и добавлении голоса кэш инвалидируется. После добавления голоса событие попадает в Redis-очередь `notifications`, отдельный контейнер `notifier` читает его и пишет `NOTIFICATION_RECEIVED` в stdout. Redis используется одновременно как кэш и брокер сообщений.
-
+http://localhost:8080. 
+Остановка: `docker compose down`. Данные SQLite лежат в именованном volume `polls_data`, поэтому обычный `down` их сохраняет. Для полного удаления данных используется `docker compose down -v`.
 
 ### Голосование
 
